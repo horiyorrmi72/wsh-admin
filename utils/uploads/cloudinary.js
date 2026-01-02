@@ -1,16 +1,16 @@
 const multer = require("multer");
 const cloudinary = require("cloudinary").v2;
-const { CloudinaryStorage } = require("multer-storage-cloudinary");
+const { CloudinaryStorage } = require("@fluidjs/multer-cloudinary");
 
 cloudinary.config({
-	cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-	api_key: process.env.CLOUDINARY_API_KEY,
-	api_secret: process.env.CLOUDINARY_API_SECRET,
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
 /**
  * Configures a Cloudinary storage instance for handling file uploads.
- * 
+ *
  * @constant {CloudinaryStorage} storage
  * @property {Object} cloudinary - The Cloudinary instance used for storage.
  * @property {Function} params - An asynchronous function that determines the upload parameters.
@@ -24,21 +24,21 @@ cloudinary.config({
  *   @property {string} access_mode - The access mode for the file ("public").
  */
 const storage = new CloudinaryStorage({
-	cloudinary: cloudinary,
-	params: async (req, file) => {
-		const isImage = file.mimetype.startsWith("image/");
-		return {
-			folder: "wsh-events",
-			format: isImage ? undefined : file.mimetype.split("/")[1], 
-			resource_type: isImage ? "image" : "raw",
-			access_mode: "public", 
-		};
-	},
+  cloudinary: cloudinary,
+  params: async (req, file) => {
+    const isImage = file.mimetype.startsWith("image/");
+    return {
+      folder: "wsh-events",
+      format: isImage ? undefined : file.mimetype.split("/")[1],
+      resource_type: isImage ? "image" : "raw",
+      access_mode: "public",
+    };
+  },
 });
 
 const upload = multer({ storage });
 
 module.exports = {
-	upload,
-	cloudinary,
+  upload,
+  cloudinary,
 };

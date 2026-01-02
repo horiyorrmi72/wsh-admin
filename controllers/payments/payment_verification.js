@@ -1,14 +1,16 @@
-const flutterwave = require('flutterwave-node-v3');
+const flutterwave = require("flutterwave-node-v3");
 const crypto = require("crypto");
-const { default: axios } = require('axios');
-const Email = require('../../utils/mail/mailer')
-const { publicKey, secretKey, redirect, } =
-	require('../../configs/configVariables').flwConfigs;
+const { default: axios } = require("axios");
+const Email = require("../../utils/mail/mailer");
+const logger = require("../../utils/logger");
+const { publicKey, secretKey, redirect } =
+  require("../../configs/configVariables").flwConfigs;
 // console.log("secretKey:", secretKey);
 const flw = new flutterwave(publicKey, secretKey);
 
-const emailService = new Email();
+const paymentLogger = logger.child({ context: "payment-verification" });
 
+const emailService = new Email();
 
 /**
  * Handles the Flutterwave payment webhook for verifying transactions.
@@ -31,40 +33,44 @@ const emailService = new Email();
  * with a success message. Otherwise, it responds with an appropriate error or failure message.
  */
 const paymentWebhook = async (req, res) => {
-	try
-	{
-		const signature = req.headers["verif-hash"];
-		const webhookSecret = process.env.FLUTTERWAVE_WEBHOOK_SECRET;
+  try {
+    const signature = req.headers["verif-hash"];
+    const webhookSecret = process.env.FLUTTERWAVE_WEBHOOK_SECRET;
 
-		if (!signature || signature !== webhookSecret)
-		{
-			console.warn("Unauthorized webhook access detected.");
-			return res.status(403).json({ message: "Invalid signature" });
-		}
+    if (!signature || signature !== webhookSecret) {
+      console.warn("Unauthorized webhook access detected.");
+      return res.status(403).json({ message: "Invalid signature" });
+    }
 
-		const event = req.body;
-		console.log("Flutterwave Webhook Received:", event);
+    const event = req.body;
+    paymentLogger.info(
+      `Flutterwave Webhook Received: ${JSON.stringify(event)}`,
+    );
 
-		if (event.event === "charge.completed" && event.data.status === "successful")
-		{
-			const transactionId = event.data.id;
-			const txRef = event.data.tx_ref;
+    if (
+      event.event === "charge.completed" &&
+      event.data.status === "successful"
+    ) {
+      const transactionId = event.data.id;
+      const txRef = event.data.tx_ref;
 
-			const verified = await flw.Transaction.verify({ id: transactionId });
+      const verified = await flw.Transaction.verify({ id: transactionId });
 
-			if (verified.status === "success" && verified.data.status === "successful")
-			{
-				const productObj = {
-					transaction_reference: verified.data.tx_ref,
-					amount: verified.data.amount,
-					buyers_name: verified.data.customer.fullName || "Unknown",
-					clothSize: verified.data.customer.size || "N/A",
-					clothType: verified.data.customer.clothType || "N/A",
-					quantity: verified.data.customer.productQuantity || 1
-				};
+      if (
+        verified.status === "success" &&
+        verified.data.status === "successful"
+      ) {
+        const productObj = {
+          transaction_reference: verified.data.tx_ref,
+          amount: verified.data.amount,
+          buyers_name: verified.data.customer.fullName || "Unknown",
+          clothSize: verified.data.customer.size || "N/A",
+          clothType: verified.data.customer.clothType || "N/A",
+          quantity: verified.data.customer.productQuantity || 1,
+        };
 
-				const constructMessageProp = (productObj) => {
-					return `<div>
+        const constructMessageProp = (productObj) => {
+          return `<div>
                         <h2>A New Safe House Transaction</h2>
                         <p>Transaction Reference: ${productObj.transaction_reference}</p>
                         <p>Amount: ${productObj.amount}</p>
@@ -73,27 +79,29 @@ const paymentWebhook = async (req, res) => {
                         <p>Type: ${productObj.clothType}</p>
                         <p>Quantity: ${productObj.quantity}</p>
                     </div>`;
-				};
+        };
 
-				await emailService.sendMail(
-					'info@womensafehouse.org',
-					'Women Safe House Shirt Sales',
-					constructMessageProp(productObj)
-				);
+        await emailService.sendMail(
+          "info@womensafehouse.org",
+          "Women Safe House Shirt Sales",
+          constructMessageProp(productObj),
+        );
 
-				console.log(`Payment verified: ${txRef}`);
-				return res.status(200).json({ success: true, message: "Payment verified" });
-			}
-		}
+        console.log(`Payment verified: ${txRef}`);
+        return res
+          .status(200)
+          .json({ success: true, message: "Payment verified" });
+      }
+    }
 
-		return res.status(200).json({ success: false, message: "Payment not successful" });
-	} catch (error)
-	{
-		console.error("Webhook Error:", error);
-		return res.status(500).json({ success: false, message: "Server error" });
-	}
+    return res
+      .status(200)
+      .json({ success: false, message: "Payment not successful" });
+  } catch (error) {
+    paymentLogger.error(`Webhook Error: ${error}`);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
 };
-
 
 /**
  * Initiates a payment for a t-shirt purchase using Flutterwave API.
@@ -116,51 +124,55 @@ const paymentWebhook = async (req, res) => {
  * @throws {Error} If an error occurs during the payment process.
  */
 const initiatePayments = async (req, res) => {
-
-    const { email, amount, size, clothType, productQuantity, fullName, address, phone } = req.body;
-    const now = Date.now();
-    const tx_ref = `Tshirt_${clothType}-${now}`;
-    const redirectLink = redirect;
-    console.log(redirectLink);
-    try
-    {
-        const response = await axios.post(
-            'https://api.flutterwave.com/v3/payments',
-            {
-                tx_ref,
-                amount,
-                currency: 'NGN',
-                redirect_url: redirect,
-                customer: {
-                    email: email,
-                    name: fullName,
-                    address,
-                    phone,
-                    size,
-                    clothType,
-                    productQuantity
-                },
-                customizations: {
-                    title: 'Women Safe House Initiative',
-                },
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${secretKey}`,
-                    'Content-Type': 'application/json',
-                },
-            }
-        );
-        const { status, data: { link } = {} } = response.data;
-        return res.status(200).json({ data: { status, link } });
-
-    } catch (err)
-    {
-        console.error(err.code);
-        console.error(err?.response?.data);
-    }
+  const {
+    email,
+    amount,
+    size,
+    clothType,
+    productQuantity,
+    fullName,
+    address,
+    phone,
+  } = req.body;
+  const now = Date.now();
+  const tx_ref = `Tshirt_${clothType}-${now}`;
+  const redirectLink = redirect;
+  paymentLogger.log(`Redirect Link: ${redirectLink}`);
+  try {
+    const response = await axios.post(
+      "https://api.flutterwave.com/v3/payments",
+      {
+        tx_ref,
+        amount,
+        currency: "NGN",
+        redirect_url: redirect,
+        customer: {
+          email: email,
+          name: fullName,
+          address,
+          phone,
+          size,
+          clothType,
+          productQuantity,
+        },
+        customizations: {
+          title: "Women Safe House Initiative",
+        },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          "Content-Type": "application/json",
+        },
+      },
+    );
+    const { status, data: { link } = {} } = response.data;
+    return res.status(200).json({ data: { status, link } });
+  } catch (err) {
+    paymentLogger.error(err.code);
+    paymentLogger.error(err?.response?.data);
+  }
 };
-
 
 // for manual verification
 /**
@@ -173,24 +185,23 @@ const initiatePayments = async (req, res) => {
  * @throws {Error} Throws an error if the verification fails or if there is no response from the payment gateway.
  */
 const verifyPayment = async (id) => {
-	try
-	{
-		const response = await flw.Transaction.verify({ id });
+  try {
+    const response = await flw.Transaction.verify({ id });
 
-		if (!response || response.status !== "success")
-		{
-			throw new Error("No response from payment gateway.");
-		}
+    if (!response || response.status !== "success") {
+      throw new Error("No response from payment gateway.");
+    }
 
-		return response.data;
-	} catch (error)
-	{
-		console.error("Flutterwave Verification Error:", error?.response?.data || error.message);
-		throw new Error(error?.response?.data?.message || "Payment Verification Failed.");
-	}
+    return response.data;
+  } catch (error) {
+    paymentLogger.error(
+      `Flutterwave Verification Error: ${error?.response?.data || error.message}`,
+    );
+    throw new Error(
+      error?.response?.data?.message || "Payment Verification Failed.",
+    );
+  }
 };
-
-
 
 /**
  * Verifies a payment transaction based on the provided transaction ID.
@@ -211,57 +222,53 @@ const verifyPayment = async (id) => {
  * @throws {Error} If an unexpected error occurs during verification.
  */
 
-
 const verify = async (req, res) => {
-	const { data } = req.body;
-	try {
-		if (!data || !data.id) {
-			return res
-				.status(400)
-				.json({ message: 'Invalid request! Transaction ID is required.' });
-		}
+  const { data } = req.body;
+  try {
+    if (!data || !data.id) {
+      return res
+        .status(400)
+        .json({ message: "Invalid request! Transaction ID is required." });
+    }
 
-		const transactionId = data.id;
-		const verified = await verifyPayment(transactionId);
-		const transaction = verified?.data || verified;
+    const transactionId = data.id;
+    const verified = await verifyPayment(transactionId);
+    const transaction = verified?.data || verified;
 
-		if (transaction?.status === 'success') {
-			return res.status(200).json({
-				message: 'Payment Successful.',
-				transactionId: transaction?.id,
-				amount: transaction?.amount,
-				currency: transaction?.currency,
-				customer: transaction?.customer?.email,
-			});
-		}
+    if (transaction?.status === "success") {
+      return res.status(200).json({
+        message: "Payment Successful.",
+        transactionId: transaction?.id,
+        amount: transaction?.amount,
+        currency: transaction?.currency,
+        customer: transaction?.customer?.email,
+      });
+    }
 
-		return res
-			.status(409)
-			.json({
-				message: `Payment ${transaction?.status || 'failed'}`,
-				transactionId: transaction?.id,
-			});
-	} catch (error) {
-		const errorMessage = error?.message || 'Payment Verification Failed.';
+    return res.status(409).json({
+      message: `Payment ${transaction?.status || "failed"}`,
+      transactionId: transaction?.id,
+    });
+  } catch (error) {
+    const errorMessage = error?.message || "Payment Verification Failed.";
 
-		if (
-			errorMessage.includes('Transaction does not exist') ||
-			error?.statusCode === 400
-		) {
-			return res.status(400).json({ message: 'Invalid Transaction ID' });
-		}
+    if (
+      errorMessage.includes("Transaction does not exist") ||
+      error?.statusCode === 400
+    ) {
+      return res.status(400).json({ message: "Invalid Transaction ID" });
+    }
 
-		console.error('Verification Error:', error);
-		return res.status(500).json({
-			message: 'Internal Server Error, please try later.',
-			error: errorMessage,
-		});
-	}
+    paymentLogger.error(`Verification Error: ${error}`);
+    return res.status(500).json({
+      message: "Internal Server Error, please try later.",
+      error: errorMessage,
+    });
+  }
 };
 
-
 module.exports = {
-	initiatePayments,
-	verify,
-	paymentWebhook
+  initiatePayments,
+  verify,
+  paymentWebhook,
 };

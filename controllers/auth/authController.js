@@ -1,5 +1,8 @@
-const User = require('../../models/userModel');
-const { hashData, compareData, generateToken } = require('./authUtils');
+const User = require("../../models/userModel");
+const logger = require("../../utils/logger");
+const { hashData, compareData, generateToken } = require("./authUtils");
+
+const authLogger = logger.child({ context: "auth-controller" });
 /**
  * signup
  * login
@@ -24,38 +27,38 @@ const { hashData, compareData, generateToken } = require('./authUtils');
  * @throws {Error} If an internal server error occurs.
  */
 const signup = async (req, res) => {
-	const { name, email, password } = req.body;
-	if (!name || !email || !password) {
-		return res.status(400).json({ message: 'All fields are required' });
-	}
-	if (password.length < 6) {
-		return res
-			.status(400)
-			.json({ message: 'password must be at least 6 characters long' });
-	}
-	try {
-		const existingUser = await User.findOne({ email: email }).exec();
-		if (existingUser) {
-			return res
-				.status(409)
-				.json({ message: 'User already exist, kindly log in' });
-		}
-		const hashpassword = await hashData(password);
+  const { name, email, password } = req.body;
+  if (!name || !email || !password) {
+    return res.status(400).json({ message: "All fields are required" });
+  }
+  if (password.length < 6) {
+    return res
+      .status(400)
+      .json({ message: "password must be at least 6 characters long" });
+  }
+  try {
+    const existingUser = await User.findOne({ email: email }).exec();
+    if (existingUser) {
+      return res
+        .status(409)
+        .json({ message: "User already exist, kindly log in" });
+    }
+    const hashpassword = await hashData(password);
 
-		const user = new User({
-			name,
-			email,
-			password: hashpassword,
-		});
+    const user = new User({
+      name,
+      email,
+      password: hashpassword,
+    });
 
-		await user.save();
-		return res.status(201).json({ message: 'Successfully Registered!' });
-	} catch (error) {
-		console.error(error);
-		return res
-			.status(500)
-			.json({ message: 'Internal Server Error', error: error.message });
-	}
+    await user.save();
+    return res.status(201).json({ message: "Successfully Registered!" });
+  } catch (error) {
+    authLogger.error(`error: ${error}`);
+    return res
+      .status(500)
+      .json({ message: "Internal Server Error", error: error.message });
+  }
 };
 
 /**
@@ -74,46 +77,45 @@ const signup = async (req, res) => {
  * @throws {Error} Returns a 500 status code with an error message if an internal server error occurs.
  */
 const signin = async (req, res) => {
-	const { email, password } = req.body;
-	// console.log('Received request body:', req.body);
+  const { email, password } = req.body;
+  // console.log('Received request body:', req.body);
 
-	if (!email || !password) {
-		return res.status(400).json({ message: 'Invalid email or password' });
-	}
+  if (!email || !password) {
+    return res.status(400).json({ message: "Invalid email or password" });
+  }
 
-	try {
-		const user = await User.findOne({ email: email }).exec();
-		if (!user) {
-			return res
-				.status(401)
-				.json({ message: 'Invalid user details, kindly register' });
-		}
+  try {
+    const user = await User.findOne({ email: email }).exec();
+    if (!user) {
+      return res
+        .status(401)
+        .json({ message: "Invalid user details, kindly register" });
+    }
 
-		const verifyPassword = await compareData(password, user.password);
-		if (!verifyPassword) {
-			return res.status(401).json({ message: 'Invalid password' });
-		}
+    const verifyPassword = await compareData(password, user.password);
+    if (!verifyPassword) {
+      return res.status(401).json({ message: "Invalid password" });
+    }
 
-		const expiryPeriod = '3h';
-		const token = await generateToken(
-			{ id: user._id, role: user.role },
-			expiryPeriod
-		);
+    const expiryPeriod = "3h";
+    const token = await generateToken(
+      { id: user._id, role: user.role },
+      expiryPeriod,
+    );
 
-	
-		res.status(200).json({
-			message: 'Login successful',
-			token,
-		});
-	} catch (error) {
-		console.error('Error during login:', error.message);
-		return res
-			.status(500)
-			.json({ message: 'Internal Server Error', error: error.message });
-	}
+    res.status(200).json({
+      message: "Login successful",
+      token,
+    });
+  } catch (error) {
+    authLogger.error("Error during login:", error.message);
+    return res
+      .status(500)
+      .json({ message: "Internal Server Error", error: error.message });
+  }
 };
 
 module.exports = {
-	signup,
-	signin,
+  signup,
+  signin,
 };
