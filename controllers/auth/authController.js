@@ -54,7 +54,7 @@ const signup = async (req, res) => {
     await user.save();
     return res.status(201).json({ message: "Successfully Registered!" });
   } catch (error) {
-    authLogger.error(`error: ${error}`);
+    authLogger.error({ error }, "Error registering user");
     return res
       .status(500)
       .json({ message: "Internal Server Error", error: error.message });
@@ -108,7 +108,7 @@ const signin = async (req, res) => {
       token,
     });
   } catch (error) {
-    authLogger.error("Error during login:", error.message);
+    authLogger.error(`Error during login: ${error.message}`);
     return res
       .status(500)
       .json({ message: "Internal Server Error", error: error.message });

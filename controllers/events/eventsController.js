@@ -53,7 +53,7 @@ const createEvent = async (req, res) => {
     await event.save();
     return res.status(201).json({ message: "Event added successfully", event });
   } catch (error) {
-    logger.error(`Error while adding event: ${error.message}`);
+    eventLogger.error(`Error while adding event: ${error.message}`);
     return res
       .status(500)
       .json({ message: "Error while adding event", error: error.message });
@@ -102,8 +102,7 @@ const updateEvent = async (req, res) => {
         await cloudinary.api.delete_resources(event.assetPublicId);
       } catch (imageError) {
         eventLogger.error(
-          "Error deleting old image from Cloudinary:",
-          imageError.message,
+          `Error deleting old image from Cloudinary: ${imageError.message}`,
         );
       }
     }
@@ -306,7 +305,7 @@ const updateEventStates = async () => {
 
     eventLogger.info(`Updated ${events.modifiedCount} events to 'completed'`);
   } catch (error) {
-    eventLogger.error("Error updating event states:", error.message);
+    eventLogger.error(`Error updating event states: ${error.message}`);
   }
 };
 

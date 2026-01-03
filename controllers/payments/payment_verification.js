@@ -38,7 +38,7 @@ const paymentWebhook = async (req, res) => {
     const webhookSecret = process.env.FLUTTERWAVE_WEBHOOK_SECRET;
 
     if (!signature || signature !== webhookSecret) {
-      console.warn("Unauthorized webhook access detected.");
+      paymentLogger.warn("Unauthorized webhook access detected.");
       return res.status(403).json({ message: "Invalid signature" });
     }
 
@@ -87,7 +87,8 @@ const paymentWebhook = async (req, res) => {
           constructMessageProp(productObj),
         );
 
-        console.log(`Payment verified: ${txRef}`);
+        paymentLogger.info(`Payment verified: ${JSON.stringify(productObj)}`);
+
         return res
           .status(200)
           .json({ success: true, message: "Payment verified" });
@@ -137,7 +138,8 @@ const initiatePayments = async (req, res) => {
   const now = Date.now();
   const tx_ref = `Tshirt_${clothType}-${now}`;
   const redirectLink = redirect;
-  paymentLogger.log(`Redirect Link: ${redirectLink}`);
+  paymentLogger.info(`Redirect Link: ${JSON.stringify(redirectLink)}`);
+  paymentLogger.info(`Transaction Reference: ${JSON.stringify(tx_ref)}`);
   try {
     const response = await axios.post(
       "https://api.flutterwave.com/v3/payments",
@@ -169,8 +171,10 @@ const initiatePayments = async (req, res) => {
     const { status, data: { link } = {} } = response.data;
     return res.status(200).json({ data: { status, link } });
   } catch (err) {
-    paymentLogger.error(err.code);
-    paymentLogger.error(err?.response?.data);
+    paymentLogger.error(`Flutterwave Error: ${err.code}`);
+    paymentLogger.error(
+      `Flutterwave Error Details: ${JSON.stringify(err?.response?.data)}`,
+    );
   }
 };
 
@@ -194,9 +198,7 @@ const verifyPayment = async (id) => {
 
     return response.data;
   } catch (error) {
-    paymentLogger.error(
-      `Flutterwave Verification Error: ${error?.response?.data || error.message}`,
-    );
+    paymentLogger.error(`Flutterwave Verification Error: ${error.message}`);
     throw new Error(
       error?.response?.data?.message || "Payment Verification Failed.",
     );
@@ -259,7 +261,7 @@ const verify = async (req, res) => {
       return res.status(400).json({ message: "Invalid Transaction ID" });
     }
 
-    paymentLogger.error(`Verification Error: ${error}`);
+    paymentLogger.error(`Verification Error: ${error.message}`);
     return res.status(500).json({
       message: "Internal Server Error, please try later.",
       error: errorMessage,
