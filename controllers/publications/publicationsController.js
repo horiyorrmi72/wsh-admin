@@ -206,10 +206,55 @@ const deletePublication = async (req, res) => {
  * @returns {Promise<void>} Sends a JSON response containing the list of publications or an error message.
  * @throws {Error} Returns a 500 status code with an error message if an exception occurs.
  */
+const PUBLICATION_CATEGORIES = [
+  "Policy",
+  "Report",
+  "Research",
+  "Article",
+  "News",
+  "Brief",
+  "Others",
+];
+
+/**
+ * Supports optional query parameters:
+ * - `page` and `limit`: paginate the results (newest first). Without them,
+ *   every publication is returned, as before, so older clients keep working.
+ * - `category`: only return publications in that category.
+ * The response always includes `categories`: the categories that have at least
+ * one publication, for building filters.
+ */
 const getPublications = async (req, res) => {
   try {
-    const publications = await Publication.find();
-    return res.status(200).json({ publications });
+    const filter = {};
+    const category = PUBLICATION_CATEGORIES.find(
+      (c) => c.toLowerCase() === String(req.query.category || "").toLowerCase(),
+    );
+    if (category) filter.category = category;
+
+    const categories = await Publication.distinct("category");
+    const query = Publication.find(filter).sort({ publicationDate: -1, _id: -1 });
+
+    if (req.query.page === undefined && req.query.limit === undefined) {
+      const publications = await query;
+      return res.status(200).json({ publications, categories });
+    }
+
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
+    const [publications, total] = await Promise.all([
+      query.skip((page - 1) * limit).limit(limit),
+      Publication.countDocuments(filter),
+    ]);
+    return res.status(200).json({
+      publications,
+      categories,
+      pagination: {
+        currentPage: page,
+        totalPages: Math.max(Math.ceil(total / limit), 1),
+        total,
+      },
+    });
   } catch (error) {
     pubControllerLogger.error(
       `Error in getPublications: ${JSON.stringify({
